@@ -5,6 +5,7 @@ import shutil
 import base64
 import hashlib
 import secrets
+import urllib.parse
 import urllib.request
 import urllib.error
 from typing import List
@@ -47,7 +48,7 @@ app.add_middleware(
 )
 
 ACTIVE_TOKENS = set()
-OTP_STORE = {}  # {email: {"otp": "123456", "expires": timestamp, "attempts": 0}}
+OTP_STORE = {}
 
 DEFAULT_SETTINGS = {
     "status_text": "Open to ERP & Full-Stack Opportunities",
@@ -184,20 +185,18 @@ def send_otp_email(to_email: str, otp_code: str) -> tuple[bool, str]:
     if not gas_url:
         return False, "GAS_OTP_URL is missing in Render Environment Variables."
 
-    payload = json.dumps({
+    params = urllib.parse.urlencode({
         "secret": "NikeshPortfolioSecret2026",
         "to": to_email,
         "otp": otp_code,
-    }).encode("utf-8")
+    })
+    separator = "&" if "?" in gas_url else "?"
+    full_url = f"{gas_url}{separator}{params}"
 
     req = urllib.request.Request(
-        gas_url,
-        data=payload,
-        headers={
-            "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0",
-        },
-        method="POST",
+        full_url,
+        headers={"User-Agent": "Mozilla/5.0"},
+        method="GET",
     )
 
     try:
