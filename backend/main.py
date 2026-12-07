@@ -193,7 +193,10 @@ def send_otp_email(to_email: str, otp_code: str) -> tuple[bool, str]:
     req = urllib.request.Request(
         gas_url,
         data=payload,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0",
+        },
         method="POST",
     )
 
