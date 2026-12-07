@@ -5,8 +5,8 @@ import shutil
 import base64
 import hashlib
 import secrets
-import smtplib
-from email.message import EmailMessage
+import urllib.request
+import urllib.error
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +16,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 import models
 from database import SessionLocal, engine
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 try:
     import fitz
@@ -173,30 +179,32 @@ def encode_certificate_to_base64(file_bytes: bytes, ext: str) -> str:
     b64 = base64.b64encode(file_bytes).decode("utf-8")
     return f"data:{mime};base64,{b64}"
 
-def send_otp_email(to_email: str, otp_code: str) -> bool:
-    smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-    smtp_port = int(os.getenv("SMTP_PORT", "587"))
-    smtp_user = os.getenv("SMTP_USER", "").strip()
-    smtp_pass = os.getenv("SMTP_PASS", "").strip()
-    if not smtp_user or not smtp_pass:
-        return False
+def send_otp_email(to_email: str, otp_code: str) -> tuple[bool, str]:
+    gas_url = os.getenv("GAS_OTP_URL", "").strip()
+    if not gas_url:
+        return False, "GAS_OTP_URL is missing in Render Environment Variables."
+
+    payload = json.dumps({
+        "secret": "NikeshPortfolioSecret2026",
+        "to": to_email,
+        "otp": otp_code,
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        gas_url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
     try:
-        msg = EmailMessage()
-        msg["Subject"] = "Portfolio Admin Password Reset OTP"
-        msg["From"] = smtp_user
-        msg["To"] = to_email
-        msg.set_content(
-            f"Hello,\n\n"
-            f"Your 6-digit OTP to reset your Portfolio Admin password is: {otp_code}\n\n"
-            f"This code is valid for 10 minutes. If you did not request this, please ignore this email."
-        )
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
-            server.starttls()
-            server.login(smtp_user, smtp_pass)
-            server.send_message(msg)
-        return True
-    except Exception:
-        return False
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            if body.get("ok"):
+                return True, ""
+            return False, body.get("error", "Apps Script rejected request.")
+    except Exception as e:
+        return False, f"Apps Script error: {str(e)}"
 
 def serialize_highlight(h: models.Highlight):
     imgs = []
@@ -331,14 +339,11 @@ def request_password_otp(data: ForgotPasswordRequestSchema, db: Session = Depend
 
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     OTP_STORE[entered_email] = {"otp": otp_code, "expires": time.time() + 600, "attempts": 0}
-    email_sent = send_otp_email(entered_email, otp_code)
+    email_sent, err_msg = send_otp_email(entered_email, otp_code)
 
     if not email_sent:
         OTP_STORE.pop(entered_email, None)
-        raise HTTPException(
-            status_code=500,
-            detail="Email delivery failed. Verify SMTP_USER and SMTP_PASS in Render Environment Variables."
-        )
+        raise HTTPException(status_code=500, detail=err_msg)
 
     return {"message": f"6-digit OTP has been sent to {entered_email}. Please check your inbox (and Spam folder)."}
 
