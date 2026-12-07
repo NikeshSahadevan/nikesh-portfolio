@@ -19,7 +19,33 @@ const DEFAULT_SITE_SETTINGS = {
   bg_color: '#090d16',
   accent_color: '#38bdf8',
   accent_secondary: '#818cf8',
+  skills_eyebrow: 'Capabilities',
+  skills_heading: 'Core Expertise & Tech Stack',
 };
+
+const FALLBACK_SKILL_GROUPS = [
+  {
+    id: 'default-1',
+    title: 'Odoo ERP & Business',
+    icon: '⚙',
+    skills: 'Odoo 18 & 19 Implementation, Accounting & Invoicing, Inventory & POS, Sales & Purchase, Manufacturing (MRP), Tally-to-Odoo Migration, Excel MIS & Pivot Dashboards',
+    display_order: 1,
+  },
+  {
+    id: 'default-2',
+    title: 'Full-Stack & Automation',
+    icon: '</>',
+    skills: 'Python & FastAPI, React & Vite, n8n Workflow Automation, AI & Telegram Bot Integration, REST APIs & Webhooks, Streamlit Apps, Custom Odoo Modules',
+    display_order: 2,
+  },
+  {
+    id: 'default-3',
+    title: 'Database, Cloud & Tools',
+    icon: '☁',
+    skills: 'PostgreSQL & Neon Cloud, Git & GitHub, Vercel & Render Deployment, Linux & Windows Server, Postman API Testing, Uptime Monitoring',
+    display_order: 3,
+  },
+];
 
 const formatExternalUrl = (url) => {
   if (!url || !url.trim()) return '';
@@ -28,7 +54,6 @@ const formatExternalUrl = (url) => {
   return clean.startsWith('http://') || clean.startsWith('https://') ? clean : `https://${clean}`;
 };
 
-// Uses api.whatsapp.com/send so it works reliably across Oman & global networks
 const buildWhatsAppUrl = (rawNumber, firstName = 'Nikesh') => {
   const effectiveNumber = rawNumber && rawNumber.trim() ? rawNumber : '919633361830';
   const digits = effectiveNumber.replace(/\D/g, '');
@@ -37,7 +62,6 @@ const buildWhatsAppUrl = (rawNumber, firstName = 'Nikesh') => {
   return `https://api.whatsapp.com/send?phone=${digits}&text=${message}`;
 };
 
-// Render multi-line / bullet-point text cleanly as bullet points
 const renderBulletList = (text) => {
   if (!text) return null;
   const lines = text
@@ -124,9 +148,13 @@ const THEME_PRESETS = [
   { name: 'Carbon Amber', bg_color: '#11100e', accent_color: '#fbbf24', accent_secondary: '#f97316' },
 ];
 
+const SKILL_ICON_PRESETS = ['⚙', '</>', '☁', '📊', '🤖', '🗄', '🚀', '🛠'];
+
 function App() {
   // 1. Public Portfolio Data States
   const [projects, setProjects] = useState([]);
+  const [highlights, setHighlights] = useState([]);
+  const [skillGroups, setSkillGroups] = useState([]);
   const [experiences, setExperiences] = useState([]);
   const [certifications, setCertifications] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -134,19 +162,31 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState('');
 
-  // 2. Navigation & Preview Modal States
+  // 2. Navigation, Carousel & Lightbox Modal States
   const [selectedProject, setSelectedProject] = useState(null);
+  const [selectedHighlight, setSelectedHighlight] = useState(null);
+  const [lightboxImgIdx, setLightboxImgIdx] = useState(0);
+  const [cardSlideIdx, setCardSlideIdx] = useState({});
   const [previewCert, setPreviewCert] = useState(null);
   const [activeNav, setActiveNav] = useState('about');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // 3. Admin Authentication & Dashboard States
+  // 3. Admin Authentication & Forgot Password OTP States
   const [token, setToken] = useState(() => localStorage.getItem('admin_token') || '');
   const [adminUsername, setAdminUsername] = useState(() => localStorage.getItem('admin_user') || 'admin');
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
+
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'otp_request' | 'otp_verify'
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpNewPassword, setOtpNewPassword] = useState('');
+  const [otpConfirmPassword, setOtpConfirmPassword] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
+  const [demoOtpHint, setDemoOtpHint] = useState('');
+  const [otpLoading, setOtpLoading] = useState(false);
 
   const [isAdminView, setIsAdminView] = useState(false);
   const [adminTab, setAdminTab] = useState('projects');
@@ -155,7 +195,19 @@ function App() {
   // 4. Admin Create / Edit Form States
   const [editingProjectId, setEditingProjectId] = useState(null);
   const [newProject, setNewProject] = useState({
-    title: '', description: '', tech_stack: '', github_url: '', live_url: ''
+    title: '', description: '', tech_stack: '', github_url: '', live_url: '', file: null, existing_image: null, remove_image: false
+  });
+  const [projectSaving, setProjectSaving] = useState(false);
+
+  const [editingHighlightId, setEditingHighlightId] = useState(null);
+  const [newHighlight, setNewHighlight] = useState({
+    title: '', category: 'Client Milestone', event_date: '', location: '', description: '', display_order: 1, files: [], existing_images: []
+  });
+  const [highlightSaving, setHighlightSaving] = useState(false);
+
+  const [editingSkillId, setEditingSkillId] = useState(null);
+  const [newSkillGroup, setNewSkillGroup] = useState({
+    title: '', icon: '⚙', skills: '', display_order: 1
   });
 
   const [editingExpId, setEditingExpId] = useState(null);
@@ -174,7 +226,7 @@ function App() {
   const [resumeUploading, setResumeUploading] = useState(false);
 
   const [credForm, setCredForm] = useState({
-    current_password: '', new_username: '', new_password: '', confirm_password: ''
+    current_password: '', new_username: '', new_password: '', confirm_password: '', recovery_email: ''
   });
 
   // Public Contact Form
@@ -184,7 +236,7 @@ function App() {
 
   const triggerAlert = (type, text) => {
     setAlertBox({ type, text });
-    setTimeout(() => setAlertBox({ type: '', text: '' }), 4000);
+    setTimeout(() => setAlertBox({ type: '', text: '' }), 4500);
   };
 
   // Dynamic Theme & Browser Tab Title Applicator
@@ -199,57 +251,78 @@ function App() {
   }, [siteSettings, settingsForm, isAdminView]);
 
   // Fetch Public Portfolio Data & Site Settings (with silent auto-retry for cold starts)
-const fetchPublicData = async (retryCount = 0) => {
-  if (retryCount === 0) {
-    setLoading(true);
-    setApiError('');
-  }
-  try {
-    const [projRes, expRes, certRes, setRes] = await Promise.all([
-      fetch(`${API_URL}/projects`),
-      fetch(`${API_URL}/experiences`),
-      fetch(`${API_URL}/certifications`),
-      fetch(`${API_URL}/settings`),
-    ]);
-    if (!projRes.ok || !expRes.ok || !certRes.ok) {
-      throw new Error('Failed to load portfolio data from server.');
+  const fetchPublicData = async (retryCount = 0) => {
+    if (retryCount === 0) {
+      setLoading(true);
+      setApiError('');
     }
-    setProjects(await projRes.json());
-    setExperiences(await expRes.json());
-    setCertifications(await certRes.json());
+    try {
+      const [projRes, highRes, skillRes, expRes, certRes, setRes] = await Promise.all([
+        fetch(`${API_URL}/projects`),
+        fetch(`${API_URL}/highlights`),
+        fetch(`${API_URL}/skills`),
+        fetch(`${API_URL}/experiences`),
+        fetch(`${API_URL}/certifications`),
+        fetch(`${API_URL}/settings`),
+      ]);
+      if (!projRes.ok || !expRes.ok || !certRes.ok) {
+        throw new Error('Failed to load portfolio data from server.');
+      }
+      setProjects(await projRes.json());
+      if (highRes.ok) {
+        setHighlights(await highRes.json());
+      }
+      if (skillRes.ok) {
+        setSkillGroups(await skillRes.json());
+      } else {
+        setSkillGroups(FALLBACK_SKILL_GROUPS);
+      }
+      setExperiences(await expRes.json());
+      setCertifications(await certRes.json());
 
-    if (setRes.ok) {
-      const loadedSettings = await setRes.json();
-      setSiteSettings(loadedSettings);
-      setSettingsForm(loadedSettings);
-    }
-    setLoading(false);
-  } catch {
-    if (retryCount < 3) {
-      setTimeout(() => fetchPublicData(retryCount + 1), 5000);
-    } else {
-      setApiError('Server is currently waking up. Please refresh the page in a few seconds.');
+      if (setRes.ok) {
+        const loadedSettings = await setRes.json();
+        const mergedSettings = { ...DEFAULT_SITE_SETTINGS, ...loadedSettings };
+        setSiteSettings(mergedSettings);
+        setSettingsForm(mergedSettings);
+      }
       setLoading(false);
+    } catch {
+      if (retryCount < 3) {
+        setTimeout(() => fetchPublicData(retryCount + 1), 5000);
+      } else {
+        setApiError('Server is currently waking up. Please refresh the page in a few seconds.');
+        setLoading(false);
+      }
     }
-  }
-};
+  };
 
-  // Fetch Protected Inbox Messages
-  const fetchMessages = async (activeToken = token) => {
+  // Fetch Protected Inbox Messages & Admin Profile
+  const fetchAdminData = async (activeToken = token) => {
     if (!activeToken) return;
     try {
-      const res = await fetch(`${API_URL}/messages`, {
-        headers: { Authorization: `Bearer ${activeToken}` },
-      });
-      if (res.status === 401) {
+      const [msgRes, profRes] = await Promise.all([
+        fetch(`${API_URL}/messages`, { headers: { Authorization: `Bearer ${activeToken}` } }),
+        fetch(`${API_URL}/admin/profile`, { headers: { Authorization: `Bearer ${activeToken}` } }),
+      ]);
+      if (msgRes.status === 401 || profRes.status === 401) {
         handleLogout();
         return;
       }
-      if (res.ok) {
-        setMessages(await res.json());
+      if (msgRes.ok) {
+        setMessages(await msgRes.json());
+      }
+      if (profRes.ok) {
+        const prof = await profRes.json();
+        setAdminUsername(prof.username);
+        setCredForm((prev) => ({
+          ...prev,
+          new_username: prof.username || '',
+          recovery_email: prof.recovery_email || '',
+        }));
       }
     } catch {
-      triggerAlert('error', 'Could not fetch inbox messages.');
+      triggerAlert('error', 'Could not sync admin profile data.');
     }
   };
 
@@ -259,7 +332,7 @@ const fetchPublicData = async (retryCount = 0) => {
 
   useEffect(() => {
     if (token && isAdminView) {
-      fetchMessages(token);
+      fetchAdminData(token);
     }
   }, [token, isAdminView]);
 
@@ -275,9 +348,9 @@ const fetchPublicData = async (retryCount = 0) => {
     );
     document.querySelectorAll('.reveal').forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [projects, experiences, certifications, isAdminView]);
+  }, [projects, highlights, skillGroups, experiences, certifications, isAdminView]);
 
-  // Auth Handlers
+  // Auth & OTP Handlers
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginLoading(true);
@@ -301,11 +374,74 @@ const fetchPublicData = async (retryCount = 0) => {
       setIsAdminView(true);
       setMobileMenuOpen(false);
       setLoginForm({ username: '', password: '' });
-      fetchMessages(data.token);
+      fetchAdminData(data.token);
     } catch {
       setLoginError('Server unreachable. Start FastAPI backend first.');
     } finally {
       setLoginLoading(false);
+    }
+  };
+
+  const handleRequestOtp = async (e) => {
+    e.preventDefault();
+    setOtpLoading(true);
+    setLoginError('');
+    setOtpMessage('');
+    setDemoOtpHint('');
+    try {
+      const res = await fetch(`${API_URL}/admin/forgot-password/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: otpEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.detail || 'Could not verify recovery email.');
+        return;
+      }
+      setOtpMessage(data.message);
+      if (data.demo_otp) setDemoOtpHint(data.demo_otp);
+      setAuthMode('otp_verify');
+    } catch {
+      setLoginError('Server unreachable while requesting OTP.');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleResetPasswordWithOtp = async (e) => {
+    e.preventDefault();
+    if (otpNewPassword !== otpConfirmPassword) {
+      setLoginError('New passwords do not match.');
+      return;
+    }
+    setOtpLoading(true);
+    setLoginError('');
+    try {
+      const res = await fetch(`${API_URL}/admin/forgot-password/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: otpEmail,
+          otp: otpCode,
+          new_password: otpNewPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.detail || 'Invalid or expired OTP.');
+        return;
+      }
+      setAuthMode('login');
+      setOtpCode('');
+      setOtpNewPassword('');
+      setOtpConfirmPassword('');
+      setDemoOtpHint('');
+      setOtpMessage(data.message);
+    } catch {
+      setLoginError('Server error while resetting password.');
+    } finally {
+      setOtpLoading(false);
     }
   };
 
@@ -341,6 +477,7 @@ const fetchPublicData = async (retryCount = 0) => {
           current_password: credForm.current_password,
           new_username: credForm.new_username,
           new_password: credForm.new_password,
+          recovery_email: credForm.recovery_email,
         }),
       });
       const data = await res.json();
@@ -350,14 +487,20 @@ const fetchPublicData = async (retryCount = 0) => {
       }
       localStorage.setItem('admin_user', data.username);
       setAdminUsername(data.username);
-      setCredForm({ current_password: '', new_username: '', new_password: '', confirm_password: '' });
-      triggerAlert('success', 'Username & password updated securely!');
+      setCredForm({
+        current_password: '',
+        new_username: data.username,
+        new_password: '',
+        confirm_password: '',
+        recovery_email: data.recovery_email || '',
+      });
+      triggerAlert('success', 'Admin username, password & recovery email updated!');
     } catch {
       triggerAlert('error', 'Network error while updating credentials.');
     }
   };
 
-  // Site Branding, Social Links, Resume & Theme Handlers
+  // Site Branding, Skills Heading, Social Links, Resume & Theme Handlers
   const handleSaveSettings = async (e) => {
     if (e) e.preventDefault();
     try {
@@ -366,6 +509,8 @@ const fetchPublicData = async (retryCount = 0) => {
         github_url: formatExternalUrl(settingsForm.github_url),
         linkedin_url: formatExternalUrl(settingsForm.linkedin_url),
         whatsapp_number: (settingsForm.whatsapp_number || '').trim(),
+        skills_eyebrow: (settingsForm.skills_eyebrow || 'Capabilities').trim(),
+        skills_heading: (settingsForm.skills_heading || 'Core Expertise & Tech Stack').trim(),
       };
       const res = await fetch(`${API_URL}/settings`, {
         method: 'PUT',
@@ -385,11 +530,12 @@ const fetchPublicData = async (retryCount = 0) => {
         throw new Error(errData.detail || 'Failed to save settings');
       }
       const updated = await res.json();
-      setSiteSettings(updated);
-      setSettingsForm(updated);
-      triggerAlert('success', 'Site branding, links & theme saved!');
+      const merged = { ...DEFAULT_SITE_SETTINGS, ...updated };
+      setSiteSettings(merged);
+      setSettingsForm(merged);
+      triggerAlert('success', 'Saved successfully!');
     } catch (err) {
-      triggerAlert('error', err.message || 'Failed to update site branding.');
+      triggerAlert('error', err.message || 'Failed to update settings.');
     }
   };
 
@@ -461,25 +607,32 @@ const fetchPublicData = async (retryCount = 0) => {
     }
   };
 
-  // Save / Update Projects, Experiences, Certifications
+  // Save / Update Projects (Multipart FormData with Showcase Image)
   const handleSaveProject = async (e) => {
     e.preventDefault();
+    setProjectSaving(true);
     const isEdit = editingProjectId !== null;
     const url = isEdit ? `${API_URL}/projects/${editingProjectId}` : `${API_URL}/projects`;
     const method = isEdit ? 'PUT' : 'POST';
 
     try {
+      const formPayload = new FormData();
+      formPayload.append('title', newProject.title);
+      formPayload.append('description', newProject.description);
+      formPayload.append('tech_stack', newProject.tech_stack);
+      formPayload.append('github_url', formatExternalUrl(newProject.github_url));
+      formPayload.append('live_url', formatExternalUrl(newProject.live_url));
+      if (isEdit) {
+        formPayload.append('remove_image', newProject.remove_image ? 'true' : 'false');
+      }
+      if (newProject.file) {
+        formPayload.append('image_file', newProject.file);
+      }
+
       const res = await fetch(url, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          ...newProject,
-          github_url: formatExternalUrl(newProject.github_url) || null,
-          live_url: formatExternalUrl(newProject.live_url) || null,
-        }),
+        headers: { Authorization: `Bearer ${token}` },
+        body: formPayload,
       });
       const data = await res.json();
       if (res.status === 401) {
@@ -491,12 +644,130 @@ const fetchPublicData = async (retryCount = 0) => {
         triggerAlert('error', data.detail || 'Failed to save project.');
         return;
       }
-      setNewProject({ title: '', description: '', tech_stack: '', github_url: '', live_url: '' });
+      setNewProject({ title: '', description: '', tech_stack: '', github_url: '', live_url: '', file: null, existing_image: null, remove_image: false });
       setEditingProjectId(null);
+      const projInput = document.getElementById('project-img-input');
+      if (projInput) projInput.value = '';
       await fetchPublicData();
       triggerAlert('success', isEdit ? 'Project updated successfully!' : 'Project published successfully!');
     } catch {
       triggerAlert('error', 'Server error while saving project.');
+    } finally {
+      setProjectSaving(false);
+    }
+  };
+
+  // Save / Update Events & Client Highlights (Multiple Photos Supported)
+  const handleSaveHighlight = async (e) => {
+    e.preventDefault();
+    const isEdit = editingHighlightId !== null;
+    const hasNewFiles = newHighlight.files && newHighlight.files.length > 0;
+    const hasRetained = newHighlight.existing_images && newHighlight.existing_images.length > 0;
+
+    if (!isEdit && !hasNewFiles) {
+      triggerAlert('error', 'Please select at least one photo to upload.');
+      return;
+    }
+    if (isEdit && !hasNewFiles && !hasRetained) {
+      triggerAlert('error', 'Please keep or upload at least one photo.');
+      return;
+    }
+
+    setHighlightSaving(true);
+    const url = isEdit ? `${API_URL}/highlights/${editingHighlightId}` : `${API_URL}/highlights`;
+    const method = isEdit ? 'PUT' : 'POST';
+
+    try {
+      const formPayload = new FormData();
+      formPayload.append('title', newHighlight.title);
+      formPayload.append('category', newHighlight.category);
+      formPayload.append('event_date', newHighlight.event_date);
+      formPayload.append('location', newHighlight.location || '');
+      formPayload.append('description', newHighlight.description || '');
+      formPayload.append('display_order', String(Number(newHighlight.display_order) || 1));
+
+      if (isEdit) {
+        formPayload.append('retained_images_json', JSON.stringify(newHighlight.existing_images || []));
+      }
+      if (hasNewFiles) {
+        newHighlight.files.forEach((f) => {
+          formPayload.append('image_files', f);
+        });
+      }
+
+      const res = await fetch(url, {
+        method,
+        headers: { Authorization: `Bearer ${token}` },
+        body: formPayload,
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        handleLogout();
+        setShowLoginModal(true);
+        return;
+      }
+      if (!res.ok) {
+        triggerAlert('error', data.detail || 'Failed to save highlight.');
+        return;
+      }
+      setNewHighlight({
+        title: '',
+        category: 'Client Milestone',
+        event_date: '',
+        location: '',
+        description: '',
+        display_order: highlights.length + 1,
+        files: [],
+        existing_images: [],
+      });
+      setEditingHighlightId(null);
+      const highInput = document.getElementById('highlight-img-input');
+      if (highInput) highInput.value = '';
+      await fetchPublicData();
+      triggerAlert('success', isEdit ? 'Event / Client highlight updated!' : 'Event / Client photos published!');
+    } catch {
+      triggerAlert('error', 'Server error while saving highlight.');
+    } finally {
+      setHighlightSaving(false);
+    }
+  };
+
+  const handleSaveSkillGroup = async (e) => {
+    e.preventDefault();
+    const isEdit = editingSkillId !== null;
+    const url = isEdit ? `${API_URL}/skills/${editingSkillId}` : `${API_URL}/skills`;
+    const method = isEdit ? 'PUT' : 'POST';
+
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          title: newSkillGroup.title.trim(),
+          icon: (newSkillGroup.icon || '⚙').trim(),
+          skills: newSkillGroup.skills.trim(),
+          display_order: Number(newSkillGroup.display_order) || 1,
+        }),
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        handleLogout();
+        setShowLoginModal(true);
+        return;
+      }
+      if (!res.ok) {
+        triggerAlert('error', data.detail || 'Failed to save skill category.');
+        return;
+      }
+      setNewSkillGroup({ title: '', icon: '⚙', skills: '', display_order: skillGroups.length + 1 });
+      setEditingSkillId(null);
+      await fetchPublicData();
+      triggerAlert('success', isEdit ? 'Skill category updated!' : 'New skill category added!');
+    } catch {
+      triggerAlert('error', 'Server error while saving skill category.');
     }
   };
 
@@ -600,7 +871,15 @@ const fetchPublicData = async (retryCount = 0) => {
       }
       if (endpoint === 'projects' && editingProjectId === id) {
         setEditingProjectId(null);
-        setNewProject({ title: '', description: '', tech_stack: '', github_url: '', live_url: '' });
+        setNewProject({ title: '', description: '', tech_stack: '', github_url: '', live_url: '', file: null, existing_image: null, remove_image: false });
+      }
+      if (endpoint === 'highlights' && editingHighlightId === id) {
+        setEditingHighlightId(null);
+        setNewHighlight({ title: '', category: 'Client Milestone', event_date: '', location: '', description: '', display_order: 1, files: [], existing_images: [] });
+      }
+      if (endpoint === 'skills' && editingSkillId === id) {
+        setEditingSkillId(null);
+        setNewSkillGroup({ title: '', icon: '⚙', skills: '', display_order: 1 });
       }
       if (endpoint === 'experiences' && editingExpId === id) {
         setEditingExpId(null);
@@ -611,7 +890,7 @@ const fetchPublicData = async (retryCount = 0) => {
         setNewCert({ title: '', issuer: '', issue_date: '', credential_url: '', file: null });
       }
       if (endpoint === 'messages') {
-        fetchMessages();
+        fetchAdminData();
       } else {
         fetchPublicData();
       }
@@ -634,7 +913,7 @@ const fetchPublicData = async (retryCount = 0) => {
       if (!res.ok) throw new Error();
       setContactNotice({ type: 'success', text: 'Message sent! I will respond shortly.' });
       setFormData({ name: '', email: '', message: '' });
-      if (token) fetchMessages();
+      if (token) fetchAdminData();
     } catch {
       setContactNotice({ type: 'error', text: 'Failed to send message. Please try again.' });
     } finally {
@@ -651,9 +930,35 @@ const fetchPublicData = async (retryCount = 0) => {
     }, 50);
   };
 
+  const cycleCardSlide = (e, highlightId, total, delta) => {
+    e.stopPropagation();
+    setCardSlideIdx((prev) => {
+      const current = prev[highlightId] || 0;
+      const next = (current + delta + total) % total;
+      return { ...prev, [highlightId]: next };
+    });
+  };
+
   const formattedProjectCount = String(projects.length).padStart(2, '0');
   const whatsappLink = buildWhatsAppUrl(siteSettings.whatsapp_number, siteSettings.first_name);
   const resolvedResumeUrl = formatExternalUrl(siteSettings.resume_url);
+  const displayedSkillGroups = skillGroups.length > 0 ? skillGroups : FALLBACK_SKILL_GROUPS;
+
+  const navItems = [
+    { id: 'about', label: 'About' },
+    { id: 'skills', label: 'Skills' },
+    { id: 'projects', label: 'Projects' },
+    { id: 'experience', label: 'Experience' },
+    ...(highlights.length > 0 ? [{ id: 'highlights', label: 'Highlights' }] : []),
+    { id: 'certifications', label: 'Certifications' },
+    { id: 'contact', label: 'Contact' },
+  ];
+
+  const activeHighlightImages = selectedHighlight
+    ? (selectedHighlight.images && selectedHighlight.images.length > 0
+        ? selectedHighlight.images
+        : [selectedHighlight.image_data])
+    : [];
 
   return (
     <div className="app-wrapper">
@@ -669,7 +974,6 @@ const fetchPublicData = async (retryCount = 0) => {
             <span className="dot">.</span>
           </span>
 
-          {/* Mobile Hamburger Toggle */}
           <button
             type="button"
             className="mobile-menu-toggle"
@@ -680,15 +984,14 @@ const fetchPublicData = async (retryCount = 0) => {
             {mobileMenuOpen ? <CloseIcon /> : <MenuIcon />}
           </button>
 
-          {/* Desktop & Collapsible Mobile Navigation Links */}
           <div className={`nav-links ${mobileMenuOpen ? 'open' : ''}`}>
-            {['about', 'projects', 'experience', 'certifications', 'contact'].map((item) => (
+            {navItems.map((item) => (
               <button
-                key={item}
-                className={`nav-btn ${!isAdminView && activeNav === item ? 'active' : ''}`}
-                onClick={() => scrollToSection(item)}
+                key={item.id}
+                className={`nav-btn ${!isAdminView && activeNav === item.id ? 'active' : ''}`}
+                onClick={() => scrollToSection(item.id)}
               >
-                {item.charAt(0).toUpperCase() + item.slice(1)}
+                {item.label}
               </button>
             ))}
             {token ? (
@@ -706,8 +1009,11 @@ const fetchPublicData = async (retryCount = 0) => {
               <button
                 className="admin-nav-btn"
                 onClick={() => {
+                  setAuthMode('login');
                   setLoginForm({ username: '', password: '' });
                   setLoginError('');
+                  setOtpMessage('');
+                  setDemoOtpHint('');
                   setShowLoginModal(true);
                   setMobileMenuOpen(false);
                 }}
@@ -740,11 +1046,13 @@ const fetchPublicData = async (retryCount = 0) => {
             <aside className="admin-sidebar">
               {[
                 { key: 'projects', label: 'Projects', count: projects.length },
+                { key: 'highlights', label: 'Events & Clients', count: highlights.length },
+                { key: 'skills', label: 'Skills & Headings', count: skillGroups.length },
                 { key: 'experiences', label: 'Experience', count: experiences.length },
                 { key: 'certifications', label: 'Certifications', count: certifications.length },
                 { key: 'site_branding', label: 'Site Branding', count: null },
                 { key: 'messages', label: 'Inbox', count: messages.length },
-                { key: 'security', label: 'Security', count: null },
+                { key: 'security', label: 'Security & OTP', count: null },
               ].map((item) => (
                 <button
                   key={item.key}
@@ -758,7 +1066,7 @@ const fetchPublicData = async (retryCount = 0) => {
             </aside>
 
             <div className="admin-content">
-              {/* TAB 1: PROJECTS */}
+              {/* TAB 1: PROJECTS (FULL CRUD + IMAGE UPLOAD/DELETE) */}
               {adminTab === 'projects' && (
                 <div className="admin-split">
                   <form className="panel-card form-stack" onSubmit={handleSaveProject}>
@@ -767,7 +1075,7 @@ const fetchPublicData = async (retryCount = 0) => {
                       <label>Project Title *</label>
                       <input
                         type="text"
-                        placeholder="e.g., Full-Stack Portfolio Website"
+                        placeholder="e.g., Odoo RFQ Email Automation"
                         value={newProject.title}
                         onChange={(e) => setNewProject({ ...newProject, title: e.target.value })}
                         required
@@ -793,6 +1101,34 @@ const fetchPublicData = async (retryCount = 0) => {
                         required
                       />
                     </div>
+                    <div className="field-group">
+                      <label>Project Showcase Screenshot / Cover Image (JPG, PNG, WEBP)</label>
+                      <input
+                        id="project-img-input"
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.webp"
+                        className="file-input"
+                        onChange={(e) =>
+                          setNewProject({
+                            ...newProject,
+                            file: e.target.files[0] || null,
+                            remove_image: false,
+                          })
+                        }
+                      />
+                      {editingProjectId && newProject.existing_image && !newProject.remove_image && (
+                        <div className="admin-thumb-preview-row">
+                          <img src={newProject.existing_image} alt="Current cover" className="admin-mini-thumb" />
+                          <button
+                            type="button"
+                            className="btn-danger-sm"
+                            onClick={() => setNewProject({ ...newProject, remove_image: true, file: null })}
+                          >
+                            Remove Image
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <div className="field-row">
                       <div className="field-group">
                         <label>GitHub URL</label>
@@ -814,8 +1150,8 @@ const fetchPublicData = async (retryCount = 0) => {
                       </div>
                     </div>
                     <div className="form-btn-row">
-                      <button type="submit" className="btn-primary full-btn">
-                        {editingProjectId ? 'Update Project' : 'Publish Project'}
+                      <button type="submit" className="btn-primary full-btn" disabled={projectSaving}>
+                        {projectSaving ? 'Saving...' : editingProjectId ? 'Update Project' : 'Publish Project'}
                       </button>
                       {editingProjectId && (
                         <button
@@ -823,7 +1159,7 @@ const fetchPublicData = async (retryCount = 0) => {
                           className="btn-secondary"
                           onClick={() => {
                             setEditingProjectId(null);
-                            setNewProject({ title: '', description: '', tech_stack: '', github_url: '', live_url: '' });
+                            setNewProject({ title: '', description: '', tech_stack: '', github_url: '', live_url: '', file: null, existing_image: null, remove_image: false });
                           }}
                         >
                           Cancel
@@ -840,9 +1176,12 @@ const fetchPublicData = async (retryCount = 0) => {
                       ) : (
                         projects.map((p) => (
                           <div key={p.id} className={`record-row ${editingProjectId === p.id ? 'editing-active' : ''}`}>
-                            <div className="record-info">
-                              <strong>{p.title}</strong>
-                              <span>{p.tech_stack}</span>
+                            <div className="record-with-thumb">
+                              {p.image_data && <img src={p.image_data} alt={p.title} className="admin-list-thumb" />}
+                              <div className="record-info">
+                                <strong>{p.title}</strong>
+                                <span>{p.tech_stack}</span>
+                              </div>
                             </div>
                             <div className="row-actions">
                               <button
@@ -856,6 +1195,9 @@ const fetchPublicData = async (retryCount = 0) => {
                                     tech_stack: p.tech_stack || '',
                                     github_url: p.github_url || '',
                                     live_url: p.live_url || '',
+                                    file: null,
+                                    existing_image: p.image_data || null,
+                                    remove_image: false,
                                   });
                                 }}
                               >
@@ -873,7 +1215,365 @@ const fetchPublicData = async (retryCount = 0) => {
                 </div>
               )}
 
-              {/* TAB 2: EXPERIENCE */}
+              {/* TAB 2: EVENTS & CLIENT MILESTONES GALLERY (FULL CRUD + MULTIPLE PHOTOS) */}
+              {adminTab === 'highlights' && (
+                <div className="admin-split">
+                  <form className="panel-card form-stack" onSubmit={handleSaveHighlight}>
+                    <h3>{editingHighlightId ? 'Edit Event / Client Photo' : 'Add Event or Client Milestone Photos'}</h3>
+                    <div className="field-group">
+                      <label>Milestone / Event Title *</label>
+                      <input
+                        type="text"
+                        placeholder="e.g., Odoo ERP Go-Live Handover — Client Team"
+                        value={newHighlight.title}
+                        onChange={(e) => setNewHighlight({ ...newHighlight, title: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="field-row">
+                      <div className="field-group">
+                        <label>Category Badge *</label>
+                        <input
+                          type="text"
+                          placeholder="e.g., Client Handover / Tech Event"
+                          value={newHighlight.category}
+                          onChange={(e) => setNewHighlight({ ...newHighlight, category: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label>Display Order *</label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="50"
+                          value={newHighlight.display_order}
+                          onChange={(e) => setNewHighlight({ ...newHighlight, display_order: e.target.value })}
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div className="field-row">
+                      <div className="field-group">
+                        <label>Date / Month *</label>
+                        <input
+                          type="text"
+                          placeholder="e.g., Dec 2026"
+                          value={newHighlight.event_date}
+                          onChange={(e) => setNewHighlight({ ...newHighlight, event_date: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label>Location</label>
+                        <input
+                          type="text"
+                          placeholder="e.g., Muscat, Oman"
+                          value={newHighlight.location}
+                          onChange={(e) => setNewHighlight({ ...newHighlight, location: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    {/* EXISTING PHOTOS MANAGER WHEN EDITING */}
+                    {editingHighlightId && newHighlight.existing_images?.length > 0 && (
+                      <div className="field-group">
+                        <label>Current Photos ({newHighlight.existing_images.length}) — Click &times; to remove individual photo</label>
+                        <div className="admin-multi-thumb-grid">
+                          {newHighlight.existing_images.map((imgSrc, idx) => (
+                            <div key={idx} className="admin-multi-thumb-item">
+                              <img src={imgSrc} alt={`Photo ${idx + 1}`} />
+                              <button
+                                type="button"
+                                className="thumb-remove-badge"
+                                title="Remove this photo"
+                                onClick={() =>
+                                  setNewHighlight({
+                                    ...newHighlight,
+                                    existing_images: newHighlight.existing_images.filter((_, i) => i !== idx),
+                                  })
+                                }
+                              >
+                                &times;
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="field-group">
+                      <label>
+                        {editingHighlightId
+                          ? 'Add More Photos (Select one or multiple JPG, PNG, WEBP)'
+                          : 'Upload Photos * (Select one or multiple JPG, PNG, WEBP)'}
+                      </label>
+                      <input
+                        id="highlight-img-input"
+                        type="file"
+                        multiple
+                        accept=".jpg,.jpeg,.png,.webp"
+                        className="file-input"
+                        onChange={(e) =>
+                          setNewHighlight({
+                            ...newHighlight,
+                            files: Array.from(e.target.files || []),
+                          })
+                        }
+                      />
+                      {newHighlight.files?.length > 0 && (
+                        <small style={{ color: 'var(--accent)', marginTop: '4px', display: 'block' }}>
+                          {newHighlight.files.length} new {newHighlight.files.length === 1 ? 'photo' : 'photos'} selected to upload
+                        </small>
+                      )}
+                    </div>
+
+                    <div className="field-group">
+                      <label>Short Caption / Story</label>
+                      <textarea
+                        rows="3"
+                        placeholder="e.g., Successfully completed end-to-end Odoo Accounting & POS deployment with client leadership team."
+                        value={newHighlight.description}
+                        onChange={(e) => setNewHighlight({ ...newHighlight, description: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-btn-row">
+                      <button type="submit" className="btn-primary full-btn" disabled={highlightSaving}>
+                        {highlightSaving ? 'Saving Photos...' : editingHighlightId ? 'Update Highlight' : 'Publish Highlight'}
+                      </button>
+                      {editingHighlightId && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => {
+                            setEditingHighlightId(null);
+                            setNewHighlight({
+                              title: '',
+                              category: 'Client Milestone',
+                              event_date: '',
+                              location: '',
+                              description: '',
+                              display_order: highlights.length + 1,
+                              files: [],
+                              existing_images: [],
+                            });
+                            const highInput = document.getElementById('highlight-img-input');
+                            if (highInput) highInput.value = '';
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </form>
+
+                  <div className="panel-card">
+                    <h3>Published Gallery Highlights ({highlights.length})</h3>
+                    <div className="record-list">
+                      {highlights.length === 0 ? (
+                        <p className="empty-state">No event or client photos uploaded yet.</p>
+                      ) : (
+                        highlights.map((h) => {
+                          const count = h.images?.length || (h.image_data ? 1 : 0);
+                          return (
+                            <div key={h.id} className={`record-row ${editingHighlightId === h.id ? 'editing-active' : ''}`}>
+                              <div className="record-with-thumb">
+                                {h.image_data && <img src={h.image_data} alt={h.title} className="admin-list-thumb" />}
+                                <div className="record-info">
+                                  <strong>#{h.display_order} &bull; {h.title}</strong>
+                                  <span>
+                                    {h.category} &bull; {h.event_date} &bull; {count} {count === 1 ? 'Photo' : 'Photos'}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="btn-edit-sm"
+                                  onClick={() => {
+                                    setEditingHighlightId(h.id);
+                                    setNewHighlight({
+                                      title: h.title || '',
+                                      category: h.category || 'Client Milestone',
+                                      event_date: h.event_date || '',
+                                      location: h.location || '',
+                                      description: h.description || '',
+                                      display_order: h.display_order || 1,
+                                      files: [],
+                                      existing_images: h.images && h.images.length > 0 ? h.images : h.image_data ? [h.image_data] : [],
+                                    });
+                                    const highInput = document.getElementById('highlight-img-input');
+                                    if (highInput) highInput.value = '';
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                                <button type="button" className="btn-danger-sm" onClick={() => handleDelete('highlights', h.id)}>
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: SKILLS & HEADINGS */}
+              {adminTab === 'skills' && (
+                <div className="form-stack">
+                  <form className="panel-card form-stack" onSubmit={handleSaveSettings}>
+                    <h3>Skills Section Main Heading</h3>
+                    <div className="field-row">
+                      <div className="field-group">
+                        <label>Small Eyebrow Label *</label>
+                        <input
+                          type="text"
+                          placeholder="e.g., Capabilities"
+                          value={settingsForm.skills_eyebrow || ''}
+                          onChange={(e) => setSettingsForm({ ...settingsForm, skills_eyebrow: e.target.value })}
+                          required
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label>Main Section Heading *</label>
+                        <input
+                          type="text"
+                          placeholder="e.g., Core Expertise & Tech Stack"
+                          value={settingsForm.skills_heading || ''}
+                          onChange={(e) => setSettingsForm({ ...settingsForm, skills_heading: e.target.value })}
+                          required
+                        />
+                      </div>
+                    </div>
+                    <button type="submit" className="btn-primary">
+                      Save Section Heading
+                    </button>
+                  </form>
+
+                  <div className="admin-split">
+                    <form className="panel-card form-stack" onSubmit={handleSaveSkillGroup}>
+                      <h3>{editingSkillId ? 'Edit Skill Category' : 'Add New Skill Category'}</h3>
+                      <div className="field-row">
+                        <div className="field-group">
+                          <label>Category Heading *</label>
+                          <input
+                            type="text"
+                            placeholder="e.g., Odoo ERP & Business"
+                            value={newSkillGroup.title}
+                            onChange={(e) => setNewSkillGroup({ ...newSkillGroup, title: e.target.value })}
+                            required
+                          />
+                        </div>
+                        <div className="field-group">
+                          <label>Display Order *</label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="50"
+                            value={newSkillGroup.display_order}
+                            onChange={(e) => setNewSkillGroup({ ...newSkillGroup, display_order: e.target.value })}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="field-group">
+                        <label>Card Icon (Choose preset or type emoji/symbol)</label>
+                        <div className="preset-grid">
+                          {SKILL_ICON_PRESETS.map((ic) => (
+                            <button
+                              key={ic}
+                              type="button"
+                              className="preset-btn"
+                              onClick={() => setNewSkillGroup({ ...newSkillGroup, icon: ic })}
+                            >
+                              {ic}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="e.g., ⚙ or </>"
+                          value={newSkillGroup.icon}
+                          onChange={(e) => setNewSkillGroup({ ...newSkillGroup, icon: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="field-group">
+                        <label>Skills List * (comma separated)</label>
+                        <textarea
+                          rows="4"
+                          placeholder="e.g., Odoo 18 & 19 Implementation, Accounting & Invoicing, Inventory & POS"
+                          value={newSkillGroup.skills}
+                          onChange={(e) => setNewSkillGroup({ ...newSkillGroup, skills: e.target.value })}
+                          required
+                        />
+                      </div>
+
+                      <div className="form-btn-row">
+                        <button type="submit" className="btn-primary full-btn">
+                          {editingSkillId ? 'Update Skill Category' : 'Add Skill Category'}
+                        </button>
+                        {editingSkillId && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => {
+                              setEditingSkillId(null);
+                              setNewSkillGroup({ title: '', icon: '⚙', skills: '', display_order: skillGroups.length + 1 });
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </form>
+
+                    <div className="panel-card">
+                      <h3>Published Skill Categories ({skillGroups.length})</h3>
+                      <div className="record-list">
+                        {skillGroups.length === 0 ? (
+                          <p className="empty-state">No custom skill categories added yet.</p>
+                        ) : (
+                          skillGroups.map((sg) => (
+                            <div key={sg.id} className={`record-row ${editingSkillId === sg.id ? 'editing-active' : ''}`}>
+                              <div className="record-info">
+                                <strong>#{sg.display_order} &bull; {sg.icon} {sg.title}</strong>
+                                <span>{sg.skills}</span>
+                              </div>
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="btn-edit-sm"
+                                  onClick={() => {
+                                    setEditingSkillId(sg.id);
+                                    setNewSkillGroup({
+                                      title: sg.title || '',
+                                      icon: sg.icon || '⚙',
+                                      skills: sg.skills || '',
+                                      display_order: sg.display_order || 1,
+                                    });
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                                <button type="button" className="btn-danger-sm" onClick={() => handleDelete('skills', sg.id)}>
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: EXPERIENCE */}
               {adminTab === 'experiences' && (
                 <div className="admin-split">
                   <form className="panel-card form-stack" onSubmit={handleSaveExperience}>
@@ -937,7 +1637,7 @@ const fetchPublicData = async (retryCount = 0) => {
                       <label>Responsibilities * (Paste bullet points or one point per line)</label>
                       <textarea
                         rows="5"
-                        placeholder={"• Configured and customized Odoo ERP modules (Sales, Inventory, Accounting)\n• Coordinated B2B client onboarding and technical support workflows\n• Automated reporting dashboards using Python and SQL"}
+                        placeholder={"• Configured and customized Odoo ERP modules\n• Coordinated B2B client onboarding and technical support"}
                         value={newExp.description}
                         onChange={(e) => setNewExp({ ...newExp, description: e.target.value })}
                         required
@@ -1004,7 +1704,7 @@ const fetchPublicData = async (retryCount = 0) => {
                 </div>
               )}
 
-              {/* TAB 3: CERTIFICATIONS */}
+              {/* TAB 5: CERTIFICATIONS */}
               {adminTab === 'certifications' && (
                 <div className="admin-split">
                   <form className="panel-card form-stack" onSubmit={handleSaveCertification}>
@@ -1013,7 +1713,7 @@ const fetchPublicData = async (retryCount = 0) => {
                       <label>Certification Title *</label>
                       <input
                         type="text"
-                        placeholder="e.g., AWS Cloud Practitioner Essentials"
+                        placeholder="e.g., Odoo 19 Project Leader Onboarding"
                         value={newCert.title}
                         onChange={(e) => setNewCert({ ...newCert, title: e.target.value })}
                         required
@@ -1024,7 +1724,7 @@ const fetchPublicData = async (retryCount = 0) => {
                         <label>Issuing Organization *</label>
                         <input
                           type="text"
-                          placeholder="e.g., Amazon Web Services"
+                          placeholder="e.g., Odoo"
                           value={newCert.issuer}
                           onChange={(e) => setNewCert({ ...newCert, issuer: e.target.value })}
                           required
@@ -1052,7 +1752,7 @@ const fetchPublicData = async (retryCount = 0) => {
                       />
                     </div>
                     <div className="field-group">
-                      <label>External Verification Link (optional — leave blank if uploading file)</label>
+                      <label>External Verification Link (optional)</label>
                       <input
                         type="text"
                         placeholder="e.g., credly.com/badges/..."
@@ -1071,8 +1771,6 @@ const fetchPublicData = async (retryCount = 0) => {
                           onClick={() => {
                             setEditingCertId(null);
                             setNewCert({ title: '', issuer: '', issue_date: '', credential_url: '', file: null });
-                            const fileInput = document.getElementById('cert-file-input');
-                            if (fileInput) fileInput.value = '';
                           }}
                         >
                           Cancel
@@ -1136,7 +1834,7 @@ const fetchPublicData = async (retryCount = 0) => {
                 </div>
               )}
 
-              {/* TAB 4: SITE BRANDING */}
+              {/* TAB 6: SITE BRANDING */}
               {adminTab === 'site_branding' && (
                 <div className="admin-split">
                   <form className="panel-card form-stack" onSubmit={handleSaveSettings}>
@@ -1221,7 +1919,6 @@ const fetchPublicData = async (retryCount = 0) => {
                   </form>
 
                   <div className="form-stack">
-                    {/* RESUME MANAGER */}
                     <div className="panel-card form-stack">
                       <h3>Resume / CV Manager (PDF / DOCX)</h3>
                       {resolvedResumeUrl ? (
@@ -1257,7 +1954,6 @@ const fetchPublicData = async (retryCount = 0) => {
                       </form>
                     </div>
 
-                    {/* THEME CUSTOMIZER */}
                     <div className="panel-card form-stack">
                       <h3>Appearance &amp; Theme</h3>
                       <div className="field-group">
@@ -1330,7 +2026,7 @@ const fetchPublicData = async (retryCount = 0) => {
                 </div>
               )}
 
-              {/* TAB 5: INBOX */}
+              {/* TAB 7: INBOX */}
               {adminTab === 'messages' && (
                 <div className="panel-card">
                   <h3>Visitor Inquiries ({messages.length})</h3>
@@ -1354,14 +2050,24 @@ const fetchPublicData = async (retryCount = 0) => {
                 </div>
               )}
 
-              {/* TAB 6: SECURITY */}
+              {/* TAB 8: SECURITY & OTP RECOVERY */}
               {adminTab === 'security' && (
                 <div className="panel-card security-card">
-                  <h3>Change Admin Username &amp; Password</h3>
+                  <h3>Admin Credentials &amp; OTP Recovery Email</h3>
                   <p className="muted-sub">
-                    Credentials are encrypted with SHA-256 and stored securely in PostgreSQL.
+                    Configure your recovery email so you can reset your password anytime via 6-digit OTP if forgotten.
                   </p>
                   <form className="form-stack" onSubmit={handleChangeCredentials} autoComplete="off">
+                    <div className="field-group">
+                      <label>Recovery Email for Forgot-Password OTP *</label>
+                      <input
+                        type="email"
+                        placeholder="your-email@gmail.com"
+                        value={credForm.recovery_email}
+                        onChange={(e) => setCredForm({ ...credForm, recovery_email: e.target.value })}
+                        required
+                      />
+                    </div>
                     <div className="field-group">
                       <label>Current Password *</label>
                       <input
@@ -1412,7 +2118,7 @@ const fetchPublicData = async (retryCount = 0) => {
                         />
                       </div>
                     </div>
-                    <button type="submit" className="btn-primary">Update Credentials</button>
+                    <button type="submit" className="btn-primary">Update Credentials &amp; Recovery Email</button>
                   </form>
                 </div>
               )}
@@ -1496,7 +2202,39 @@ const fetchPublicData = async (retryCount = 0) => {
             </div>
           </header>
 
-          {/* PROJECTS SECTION */}
+          {/* 1. DYNAMIC CORE EXPERTISE & SKILLS SECTION */}
+          <section id="skills" className="section">
+            <div className="section-header reveal">
+              <div>
+                <span className="eyebrow">{siteSettings.skills_eyebrow || 'Capabilities'}</span>
+                <h2>{siteSettings.skills_heading || 'Core Expertise & Tech Stack'}</h2>
+              </div>
+            </div>
+
+            <div className="skills-grid">
+              {displayedSkillGroups.map((group) => (
+                <div key={group.id} className="skill-group-card reveal">
+                  <div className="skill-group-header">
+                    <span className="skill-group-icon">{group.icon || '⚙'}</span>
+                    <h3>{group.title}</h3>
+                  </div>
+                  <div className="skill-pill-wrap">
+                    {group.skills
+                      ?.split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                      .map((skill, idx) => (
+                        <span key={idx} className="skill-pill">
+                          {skill}
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 2. FEATURED PROJECTS SECTION */}
           <section id="projects" className="section">
             <div className="section-header reveal">
               <div>
@@ -1536,6 +2274,11 @@ const fetchPublicData = async (retryCount = 0) => {
                       className="card project-card reveal"
                       onClick={() => setSelectedProject(proj)}
                     >
+                      {proj.image_data && (
+                        <div className="project-cover-wrap">
+                          <img src={proj.image_data} alt={proj.title} className="project-cover-img" />
+                        </div>
+                      )}
                       <div className="card-top">
                         <span className="folder-icon">&#9672;</span>
                         <div className="card-links" onClick={(e) => e.stopPropagation()}>
@@ -1581,7 +2324,7 @@ const fetchPublicData = async (retryCount = 0) => {
             )}
           </section>
 
-          {/* WORK EXPERIENCE SECTION WITH COMPANY, LOCATION & BULLET POINTS */}
+          {/* 3. WORK EXPERIENCE SECTION */}
           <section id="experience" className="section">
             <div className="section-header reveal">
               <div>
@@ -1619,7 +2362,75 @@ const fetchPublicData = async (retryCount = 0) => {
             </div>
           </section>
 
-          {/* CERTIFICATIONS SECTION */}
+          {/* 4. EVENTS & CLIENT MILESTONES SHOWCASE (RESPONSIVE MULTI-PHOTO CAROUSEL) */}
+          {highlights.length > 0 && (
+            <section id="highlights" className="section">
+              <div className="section-header reveal">
+                <div>
+                  <span className="eyebrow">Track Record &amp; Community</span>
+                  <h2>Events &amp; Client Milestones</h2>
+                </div>
+              </div>
+
+              <div className="grid">
+                {highlights.map((item) => {
+                  const imgs = item.images && item.images.length > 0 ? item.images : [item.image_data];
+                  const activeIdx = (cardSlideIdx[item.id] || 0) % imgs.length;
+                  return (
+                    <article
+                      key={item.id}
+                      className="card highlight-card reveal"
+                      onClick={() => {
+                        setSelectedHighlight(item);
+                        setLightboxImgIdx(activeIdx);
+                      }}
+                    >
+                      <div className="highlight-img-wrap">
+                        <img src={imgs[activeIdx]} alt={item.title} className="highlight-img" />
+                        <span className="highlight-category-badge">{item.category}</span>
+                        {imgs.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              className="carousel-arrow prev"
+                              aria-label="Previous photo"
+                              onClick={(e) => cycleCardSlide(e, item.id, imgs.length, -1)}
+                            >
+                              &#8249;
+                            </button>
+                            <button
+                              type="button"
+                              className="carousel-arrow next"
+                              aria-label="Next photo"
+                              onClick={(e) => cycleCardSlide(e, item.id, imgs.length, 1)}
+                            >
+                              &#8250;
+                            </button>
+                            <span className="photo-count-pill">
+                              {activeIdx + 1} / {imgs.length}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="highlight-meta-line">
+                        <span>{item.event_date}</span>
+                        {item.location && (
+                          <>
+                            <span>&bull;</span>
+                            <span>{item.location}</span>
+                          </>
+                        )}
+                      </div>
+                      <h3>{item.title}</h3>
+                      {item.description && <p className="card-desc">{item.description}</p>}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* 5. CERTIFICATIONS SECTION */}
           <section id="certifications" className="section">
             <div className="section-header reveal">
               <div>
@@ -1664,7 +2475,7 @@ const fetchPublicData = async (retryCount = 0) => {
             </div>
           </section>
 
-          {/* CONTACT SECTION */}
+          {/* 6. CONTACT SECTION */}
           <section id="contact" className="section">
             <div className="contact-box reveal">
               <div className="contact-info">
@@ -1724,6 +2535,75 @@ const fetchPublicData = async (retryCount = 0) => {
         </main>
       )}
 
+      {/* ==================== MULTI-PHOTO HIGHLIGHT LIGHTBOX MODAL ==================== */}
+      {selectedHighlight && (
+        <div className="modal-backdrop" onClick={() => setSelectedHighlight(null)}>
+          <div className="modal-card cert-viewer-modal" onClick={(e) => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setSelectedHighlight(null)}>
+              &times;
+            </button>
+            <span className="eyebrow">
+              {selectedHighlight.category} &bull; {selectedHighlight.event_date}
+              {selectedHighlight.location ? ` • ${selectedHighlight.location}` : ''}
+            </span>
+            <h3>{selectedHighlight.title}</h3>
+
+            <div className="cert-preview-frame lightbox-frame">
+              <img
+                src={activeHighlightImages[lightboxImgIdx] || activeHighlightImages[0]}
+                alt={selectedHighlight.title}
+                className="cert-preview-img"
+              />
+              {activeHighlightImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="carousel-arrow prev"
+                    onClick={() =>
+                      setLightboxImgIdx((prev) => (prev - 1 + activeHighlightImages.length) % activeHighlightImages.length)
+                    }
+                  >
+                    &#8249;
+                  </button>
+                  <button
+                    type="button"
+                    className="carousel-arrow next"
+                    onClick={() =>
+                      setLightboxImgIdx((prev) => (prev + 1) % activeHighlightImages.length)
+                    }
+                  >
+                    &#8250;
+                  </button>
+                  <span className="photo-count-pill">
+                    {lightboxImgIdx + 1} / {activeHighlightImages.length}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {activeHighlightImages.length > 1 && (
+              <div className="lightbox-thumb-strip">
+                {activeHighlightImages.map((src, idx) => (
+                  <img
+                    key={idx}
+                    src={src}
+                    alt={`Slide ${idx + 1}`}
+                    className={`lightbox-strip-thumb ${idx === lightboxImgIdx ? 'active' : ''}`}
+                    onClick={() => setLightboxImgIdx(idx)}
+                  />
+                ))}
+              </div>
+            )}
+
+            {selectedHighlight.description && (
+              <p className="modal-desc" style={{ marginTop: '0.9rem', marginBottom: 0 }}>
+                {selectedHighlight.description}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ==================== VIEW-ONLY PROTECTED CERTIFICATE MODAL ==================== */}
       {previewCert && (
         <div
@@ -1757,47 +2637,151 @@ const fetchPublicData = async (retryCount = 0) => {
         </div>
       )}
 
-      {/* SECURE ADMIN LOGIN MODAL */}
+      {/* ==================== ADMIN LOGIN & FORGOT PASSWORD OTP MODAL ==================== */}
       {showLoginModal && (
         <div className="modal-backdrop" onClick={() => setShowLoginModal(false)}>
           <div className="modal-card login-modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowLoginModal(false)}>
               &times;
             </button>
-            <span className="eyebrow">Administrator Access</span>
-            <h2>Sign In</h2>
-            <p className="modal-desc">Enter your authorized credentials to continue.</p>
-            <form onSubmit={handleLogin} className="form-stack" autoComplete="off">
-              <div className="field-group">
-                <label>Username</label>
-                <input
-                  type="text"
-                  name="portfolio_admin_user"
-                  autoComplete="off"
-                  placeholder="Enter username"
-                  value={loginForm.username}
-                  onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
-                  autoFocus
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label>Password</label>
-                <input
-                  type="password"
-                  name="portfolio_admin_pass"
-                  autoComplete="new-password"
-                  placeholder="Enter password"
-                  value={loginForm.password}
-                  onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-                  required
-                />
-              </div>
-              {loginError && <div className="alert-banner error">{loginError}</div>}
-              <button type="submit" className="btn-primary full-btn" disabled={loginLoading}>
-                {loginLoading ? 'Authenticating...' : 'Login to Dashboard'}
-              </button>
-            </form>
+
+            {authMode === 'login' && (
+              <>
+                <span className="eyebrow">Administrator Access</span>
+                <h2>Sign In</h2>
+                <p className="modal-desc">Enter your authorized credentials to continue.</p>
+                {otpMessage && <div className="alert-banner success">{otpMessage}</div>}
+                <form onSubmit={handleLogin} className="form-stack" autoComplete="off">
+                  <div className="field-group">
+                    <label>Username</label>
+                    <input
+                      type="text"
+                      name="portfolio_admin_user"
+                      autoComplete="off"
+                      placeholder="Enter username"
+                      value={loginForm.username}
+                      onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
+                      autoFocus
+                      required
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label>Password</label>
+                    <input
+                      type="password"
+                      name="portfolio_admin_pass"
+                      autoComplete="new-password"
+                      placeholder="Enter password"
+                      value={loginForm.password}
+                      onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+                      required
+                    />
+                  </div>
+                  {loginError && <div className="alert-banner error">{loginError}</div>}
+                  <button type="submit" className="btn-primary full-btn" disabled={loginLoading}>
+                    {loginLoading ? 'Authenticating...' : 'Login to Dashboard'}
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-link-btn"
+                    style={{ marginTop: '0.5rem', textAlign: 'center', width: '100%' }}
+                    onClick={() => {
+                      setAuthMode('otp_request');
+                      setLoginError('');
+                      setOtpMessage('');
+                    }}
+                  >
+                    Forgot Password? Reset via OTP
+                  </button>
+                </form>
+              </>
+            )}
+
+            {authMode === 'otp_request' && (
+              <>
+                <span className="eyebrow">Password Recovery</span>
+                <h2>Reset via OTP</h2>
+                <p className="modal-desc">Enter your registered admin recovery email to receive a 6-digit OTP.</p>
+                <form onSubmit={handleRequestOtp} className="form-stack">
+                  <div className="field-group">
+                    <label>Registered Recovery Email *</label>
+                    <input
+                      type="email"
+                      placeholder="Enter registered email"
+                      value={otpEmail}
+                      onChange={(e) => setOtpEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  {loginError && <div className="alert-banner error">{loginError}</div>}
+                  <button type="submit" className="btn-primary full-btn" disabled={otpLoading}>
+                    {otpLoading ? 'Sending OTP...' : 'Send 6-Digit OTP'}
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-link-btn"
+                    style={{ marginTop: '0.5rem', textAlign: 'center', width: '100%' }}
+                    onClick={() => {
+                      setAuthMode('login');
+                      setLoginError('');
+                    }}
+                  >
+                    &larr; Back to Sign In
+                  </button>
+                </form>
+              </>
+            )}
+
+            {authMode === 'otp_verify' && (
+              <>
+                <span className="eyebrow">Verify OTP</span>
+                <h2>Set New Password</h2>
+                {otpMessage && <div className="alert-banner success">{otpMessage}</div>}
+                {demoOtpHint && (
+                  <div className="alert-banner success" style={{ fontWeight: 700 }}>
+                    Verification OTP: {demoOtpHint}
+                  </div>
+                )}
+                <form onSubmit={handleResetPasswordWithOtp} className="form-stack" autoComplete="off">
+                  <div className="field-group">
+                    <label>6-Digit OTP Code *</label>
+                    <input
+                      type="text"
+                      placeholder="Enter 6-digit OTP"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label>New Password *</label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="Minimum 6 characters"
+                      value={otpNewPassword}
+                      onChange={(e) => setOtpNewPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label>Confirm New Password *</label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="Re-enter new password"
+                      value={otpConfirmPassword}
+                      onChange={(e) => setOtpConfirmPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  {loginError && <div className="alert-banner error">{loginError}</div>}
+                  <button type="submit" className="btn-primary full-btn" disabled={otpLoading}>
+                    {otpLoading ? 'Resetting...' : 'Reset Password'}
+                  </button>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1811,6 +2795,11 @@ const fetchPublicData = async (retryCount = 0) => {
             </button>
             <span className="eyebrow">Project Overview</span>
             <h2>{selectedProject.title}</h2>
+            {selectedProject.image_data && (
+              <div className="modal-project-img-wrap">
+                <img src={selectedProject.image_data} alt={selectedProject.title} className="modal-project-img" />
+              </div>
+            )}
             <p className="modal-desc">{selectedProject.description}</p>
             <div className="tech-tags">
               {selectedProject.tech_stack?.split(',').map((tech, idx) => (
@@ -1847,7 +2836,7 @@ const fetchPublicData = async (retryCount = 0) => {
         </div>
       )}
 
-      {/* PROFESSIONAL FOOTER */}
+      {/* CLEAN FOOTER */}
       <footer className="footer">
         <div className="footer-dock">
           {siteSettings.github_url && (
@@ -1876,7 +2865,7 @@ const fetchPublicData = async (retryCount = 0) => {
           )}
         </div>
         <p>
-          &copy; {new Date().getFullYear()} {siteSettings.first_name} {siteSettings.last_name} &bull; Built with FastAPI, PostgreSQL &amp; React
+          &copy; {new Date().getFullYear()} {siteSettings.first_name} {siteSettings.last_name}
         </p>
       </footer>
     </div>

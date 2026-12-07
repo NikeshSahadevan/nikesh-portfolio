@@ -9,6 +9,27 @@ class Project(Base):
     tech_stack = Column(String, nullable=False)
     github_url = Column(String, nullable=True)
     live_url = Column(String, nullable=True)
+    image_data = Column(Text, nullable=True)
+
+class Highlight(Base):
+    __tablename__ = "highlights"
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    category = Column(String, default="Client Milestone", nullable=False)
+    event_date = Column(String, nullable=False)
+    location = Column(String, nullable=True)
+    description = Column(Text, nullable=True)
+    image_data = Column(Text, nullable=False)
+    images_json = Column(Text, nullable=True)
+    display_order = Column(Integer, default=1, nullable=False)
+
+class SkillGroup(Base):
+    __tablename__ = "skill_groups"
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    icon = Column(String, default="⚙", nullable=False)
+    skills = Column(Text, nullable=False)
+    display_order = Column(Integer, default=1, nullable=False)
 
 class Experience(Base):
     __tablename__ = "experiences"
@@ -41,6 +62,7 @@ class AdminUser(Base):
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, unique=True, index=True, nullable=False)
     password_hash = Column(String, nullable=False)
+    recovery_email = Column(String, nullable=True)
 
 class SiteSettings(Base):
     __tablename__ = "site_settings"
@@ -57,3 +79,5 @@ class SiteSettings(Base):
     bg_color = Column(String, nullable=False)
     accent_color = Column(String, nullable=False)
     accent_secondary = Column(String, nullable=False)
+    skills_eyebrow = Column(String, default="Capabilities", nullable=True)
+    skills_heading = Column(String, default="Core Expertise & Tech Stack", nullable=True)
